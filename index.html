@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kỳ Đạo AI — Cờ Tướng Tự Học</title>
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-emblem">帥</div>
+        <div>
+          <h1>Kỳ Đạo AI · Cờ Tướng Tự Học</h1>
+          <p class="subtitle">Alpha-Beta + TD-Leaf(λ) Reinforcement Learning &amp; Self-Play</p>
+        </div>
+      </div>
+
+      <div class="bot-status-pill" id="header-bot-pill">
+        <span class="level-badge" id="hdr-level">Cấp 1 · Tập sự</span>
+        <span class="elo-badge">Elo <strong id="hdr-elo">1000</strong></span>
+        <span class="train-indicator hidden" id="hdr-train-dot">
+          <span class="pulse-dot"></span> Đang tự học
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-layout">
+      <!-- Left: Eval Bar + Xiangqi Board -->
+      <section class="board-section">
+        <div class="board-stage">
+          <!-- Vertical Evaluation Bar -->
+          <div class="eval-bar-wrap" title="Đánh giá thế cờ (Đỏ / Đen)">
+            <div class="eval-label-top" id="eval-label-top">0.0</div>
+            <div class="eval-bar">
+              <div class="eval-fill-black" id="eval-fill-black" style="height: 50%"></div>
+            </div>
+            <div class="eval-label-bot" id="eval-label-bot">Đỏ</div>
+          </div>
+
+          <!-- Board Frame -->
+          <div class="board-frame">
+            <div class="player-banner top-banner" id="top-player-banner">
+              <div class="player-info">
+                <span class="side-dot black-dot" id="top-side-dot"></span>
+                <span id="top-player-name">Bot AI (Đen)</span>
+              </div>
+              <div class="turn-pill" id="top-turn-pill">Đang chờ</div>
+            </div>
+
+            <div class="xiangqi-board-wrap" id="board-wrap">
+              <!-- SVG Board Grid -->
+              <svg id="board-svg" viewBox="0 0 900 1000" class="board-svg" aria-hidden="true"></svg>
+              <!-- Interactive Pieces & Highlights Layer -->
+              <div id="board-layer" class="board-layer"></div>
+            </div>
+
+            <div class="player-banner bottom-banner" id="bottom-player-banner">
+              <div class="player-info">
+                <span class="side-dot red-dot" id="bottom-side-dot"></span>
+                <span id="bottom-player-name">Bạn (Đỏ)</span>
+              </div>
+              <div class="turn-pill active" id="bottom-turn-pill">Lượt của bạn</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Result / Learning Toast Banner -->
+        <div id="game-banner" class="game-banner hidden"></div>
+      </section>
+
+      <!-- Right: Dashboard Tabs -->
+      <aside class="sidebar">
+        <div class="tab-bar">
+          <button class="tab-btn active" data-tab="play">♟ Bàn đấu</button>
+          <button class="tab-btn" data-tab="learn">🧠 Phòng Tự Học AI</button>
+        </div>
+
+        <!-- TAB 1: PLAY -->
+        <div class="tab-panel active" id="tab-play">
+          <!-- Bot Level Card -->
+          <div class="card bot-card">
+            <div class="bot-card-head">
+              <div>
+                <div class="bot-title" id="card-level-title">Cấp 1 · Tập sự</div>
+                <div class="bot-meta">
+                  Elo: <strong id="card-elo">1000</strong> ·
+                  Tự đấu: <strong id="card-self-games">0</strong> ván ·
+                  Khai cuộc đã nhớ: <strong id="card-book-size">0</strong> thế
+                </div>
+              </div>
+              <div class="bot-record" title="Thành tích của Bot với người chơi">
+                <span class="win-tag" id="rec-w">0T</span>
+                <span class="draw-tag" id="rec-d">0H</span>
+                <span class="loss-tag" id="rec-l">0B</span>
+              </div>
+            </div>
+            <div class="xp-bar-wrap">
+              <div class="xp-bar-fill" id="xp-bar-fill" style="width: 0%"></div>
+            </div>
+            <div class="xp-caption">
+              <span>XP: <strong id="xp-cur">0</strong></span>
+              <span id="xp-next">Mục tiêu cấp kế: 100 XP</span>
+            </div>
+          </div>
+
+          <!-- Game Controls Card -->
+          <div class="card controls-card">
+            <div class="controls-row">
+              <div class="field">
+                <label for="select-side">Phe của bạn</label>
+                <select id="select-side">
+                  <option value="red">Đỏ (Đi trước)</option>
+                  <option value="black">Đen (Đi sau)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="select-depth">Trí tuệ tìm kiếm</label>
+                <select id="select-depth">
+                  <option value="1">Cấp tốc (Độ sâu 1)</option>
+                  <option value="2">Nhanh (Độ sâu 2)</option>
+                  <option value="3" selected>Cân bằng (Độ sâu 3)</option>
+                  <option value="4">Chuyên sâu (Độ sâu 4)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="btn-grid">
+              <button class="btn btn-primary" id="btn-new-game">Ván mới</button>
+              <button class="btn" id="btn-undo">↩ Đi lại</button>
+              <button class="btn" id="btn-hint">💡 Gợi ý</button>
+              <button class="btn" id="btn-flip">⇅ Xoay bàn</button>
+              <button class="btn btn-danger" id="btn-resign">🏳 Xin thua</button>
+              <button class="btn" id="btn-sound">🔊 Âm: Bật</button>
+            </div>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="chk-learn-human" checked />
+              <span>Cho phép Bot tự rút kinh nghiệm sau khi đấu với bạn</span>
+            </label>
+          </div>
+
+          <!-- Move History & Engine Analysis -->
+          <div class="card history-card">
+            <div class="card-header-row">
+              <h3>Biên bản ván đấu</h3>
+              <span class="engine-telemetry" id="engine-telemetry">Sẵn sàng</span>
+            </div>
+            <div class="move-list" id="move-list">
+              <div class="empty-hint">Chưa có nước đi nào. Chọn quân Đỏ để khai cuộc!</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: SELF-LEARNING LAB -->
+        <div class="tab-panel" id="tab-learn">
+          <!-- Self-Play Trainer Controls -->
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Huấn luyện Tự Đấu (Self-Play)</h3>
+              <span class="badge-soft" id="train-state-badge">Đang nghỉ</span>
+            </div>
+            <p class="help-text">
+              Bot tự thi đấu với chính mình, dùng thuật toán <strong>TD-Leaf(λ)</strong> để tự điều chỉnh trọng số quân cờ, bảng vị trí và ghi nhớ khai cuộc, sau đó đấu kiểm định để tăng Elo và lên cấp.
+            </p>
+            <div class="controls-row">
+              <div class="field">
+                <label for="train-games">Số ván tự đấu</label>
+                <select id="train-games">
+                  <option value="8">8 ván (~20 giây)</option>
+                  <option value="16" selected>16 ván (~40 giây)</option>
+                  <option value="32">32 ván (~1.5 phút)</option>
+                  <option value="60">60 ván (~3 phút)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="train-depth">Độ sâu khi tự học</label>
+                <select id="train-depth">
+                  <option value="1">Độ sâu 1 (Siêu nhanh)</option>
+                  <option value="2" selected>Độ sâu 2 (Khuyên dùng)</option>
+                  <option value="3">Độ sâu 3 (Kỹ nhưng chậm)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="btn-row-2">
+              <button class="btn btn-primary" id="btn-train-start">▶ Bắt đầu Tự Học</button>
+              <button class="btn btn-danger" id="btn-train-stop" disabled>⏹ Dừng</button>
+            </div>
+
+            <!-- Training Progress -->
+            <div class="train-progress-wrap">
+              <div class="xp-bar-wrap">
+                <div class="xp-bar-fill train-bar" id="train-bar-fill" style="width: 0%"></div>
+              </div>
+              <div class="xp-caption">
+                <span id="train-progress-text">0 / 0 ván</span>
+                <span id="train-td-text">TD-err: —</span>
+              </div>
+            </div>
+
+            <!-- Live mini board + log -->
+            <div class="live-selfplay-box">
+              <div class="mini-board-wrap">
+                <div class="mini-board-label" id="mini-board-label">Bàn cờ tự đấu trực tiếp</div>
+                <div id="mini-board" class="mini-board"></div>
+              </div>
+              <div class="train-log" id="train-log">
+                <div class="log-line muted">Nhấn "Bắt đầu Tự Học" để Bot tự luyện tập và thăng cấp...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Elo Chart -->
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Biểu đồ Tiến hóa Elo</h3>
+              <span class="badge-soft" id="arena-badge">Kiểm định: —</span>
+            </div>
+            <svg id="elo-chart" class="elo-chart" viewBox="0 0 360 110"></svg>
+          </div>
+
+          <!-- Learned Weights & Heatmap -->
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Tri thức Bot đã tự học</h3>
+              <button class="btn btn-xs btn-danger" id="btn-reset-brain" title="Đặt lại trọng số về Cấp 1">Reset Não</button>
+            </div>
+
+            <div class="weights-section-title">Giá trị quân cờ (Centipawns)</div>
+            <div class="material-grid" id="material-grid"></div>
+
+            <div class="weights-section-title">
+              Bản đồ vị trí quân (PST Heatmap)
+              <select id="pst-piece-select" class="inline-select">
+                <option value="R">Xe (Chariot)</option>
+                <option value="C">Pháo (Cannon)</option>
+                <option value="H">Mã (Horse)</option>
+                <option value="P">Tốt (Soldier)</option>
+              </select>
+            </div>
+            <div class="heatmap-wrap">
+              <div id="pst-heatmap" class="pst-heatmap"></div>
+              <div class="heatmap-legend">
+                <span>Ô đỏ/sáng = Bot đánh giá vị trí mạnh (góc nhìn Đỏ ở dưới)</span>
+              </div>
+            </div>
+
+            <div class="weights-section-title">Trọng số chiến thuật</div>
+            <div id="positional-list" class="positional-list"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="static/local-ai.js"></script>
+  <script src="static/app.js"></script>
+</body>
+</html>
