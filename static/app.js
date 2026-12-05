@@ -256,8 +256,10 @@
   async function triggerBotMove() {
     if (botBusy || !state || state.game_result !== null) return;
     botBusy = true;
+    renderBotLevelSelector();
     renderPlayerBanners();
-    $("engine-telemetry").textContent = "Bot đang tính nước đi...";
+    const lvlName = state.bot_level_info ? state.bot_level_info.name : "AI";
+    $("engine-telemetry").textContent = `Bot (${lvlName}) đang tính nước đi...`;
     try {
       state = await api("/api/bot-move", "POST", {});
       const lm = state.last_move;
@@ -291,14 +293,19 @@
     const topSide = topIsRed ? "red" : "black";
     const botSide = topIsRed ? "black" : "red";
 
+    const lvl = state.bot_level_info;
+    const botLabel = lvl
+      ? `Bot AI · ${lvl.icon} ${lvl.name} (~${lvl.elo})`
+      : `Bot AI · ${state.bot.title}`;
+
     $("top-side-dot").className = `side-dot ${topSide}-dot`;
     $("bottom-side-dot").className = `side-dot ${botSide}-dot`;
     $("top-player-name").textContent = topIsHuman
       ? `Bạn (${topSide === "red" ? "Đỏ" : "Đen"})`
-      : `Bot AI · ${state.bot.title} (${topSide === "red" ? "Đỏ" : "Đen"})`;
+      : `${botLabel} (${topSide === "red" ? "Đỏ" : "Đen"})`;
     $("bottom-player-name").textContent = !topIsHuman
       ? `Bạn (${botSide === "red" ? "Đỏ" : "Đen"})`
-      : `Bot AI · ${state.bot.title} (${botSide === "red" ? "Đỏ" : "Đen"})`;
+      : `${botLabel} (${botSide === "red" ? "Đỏ" : "Đen"})`;
 
     const topTurn = state.turn === topSide;
     const topPill = $("top-turn-pill");
@@ -539,12 +546,67 @@
     } catch (_) {}
   }
 
+  function renderBotLevelSelector() {
+    if (!state || !Array.isArray(state.bot_levels)) return;
+    const grid = $("bot-level-grid");
+    const activeId = state.bot_level || "advanced";
+    const info = state.bot_level_info || state.bot_levels.find((l) => l.id === activeId) || state.bot_levels[0];
+
+    grid.innerHTML = state.bot_levels
+      .map((lvl) => {
+        const isActive = lvl.id === activeId;
+        return `
+          <button
+            type="button"
+            class="level-option tier-${lvl.level}${isActive ? " active" : ""}"
+            data-level="${lvl.id}"
+            role="radio"
+            aria-checked="${isActive}"
+            ${botBusy ? "disabled" : ""}
+          >
+            <span class="level-opt-title">${lvl.icon} ${lvl.name}</span>
+            <span class="level-opt-meta">Cấp ${lvl.level} · ~${lvl.elo}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll(".level-option").forEach((btn) => {
+      btn.addEventListener("click", () => selectBotLevel(btn.dataset.level));
+    });
+
+    if (info) {
+      $("selected-level-elo").textContent = `Cấp ${info.level} · ~${info.elo} Elo`;
+      $("selected-level-desc").textContent = info.description;
+      const isCustomDepth = state.search_depth !== info.depth;
+      const depthChip = `Độ sâu ${state.search_depth}${isCustomDepth ? " (tùy chỉnh)" : ""}`;
+      const bookChip = `Khai cuộc: ${info.use_book ? "Bật" : "Tắt"}`;
+      const accChip = `Chính xác: ${info.accuracy_label}`;
+      $("selected-level-specs").innerHTML = `
+        <span class="level-spec-chip${isCustomDepth ? " custom" : ""}">${depthChip}</span>
+        <span class="level-spec-chip">${bookChip}</span>
+        <span class="level-spec-chip">${accChip}</span>
+      `;
+    }
+  }
+
+  async function selectBotLevel(levelId) {
+    if (botBusy || !levelId) return;
+    try {
+      state = await api("/api/settings", "POST", { bot_level: levelId });
+      renderAll();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   function renderAll() {
     if (!state) return;
     $("select-side").value = state.human_color;
     $("select-depth").value = String(state.search_depth);
     $("chk-learn-human").checked = Boolean(state.learn_from_human);
 
+    renderBotLevelSelector();
     renderBoard();
     renderEvalBar();
     renderPlayerBanners();
@@ -569,11 +631,13 @@
       const humanColor = $("select-side").value;
       const depth = Number($("select-depth").value);
       const learn = $("chk-learn-human").checked;
+      const botLevel = state ? state.bot_level : "advanced";
       selectedSq = null;
       hintMove = null;
       flipped = humanColor === "black";
       state = await api("/api/new-game", "POST", {
         human_color: humanColor,
+        bot_level: botLevel,
         depth,
         learn_from_human: learn,
       });
@@ -627,6 +691,7 @@
 
     $("select-depth").addEventListener("change", async () => {
       state = await api("/api/settings", "POST", { depth: Number($("select-depth").value) });
+      renderBotLevelSelector();
     });
 
     $("chk-learn-human").addEventListener("change", async () => {

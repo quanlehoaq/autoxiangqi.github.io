@@ -515,6 +515,140 @@ body {
   margin-top: 5px;
 }
 
+/* Bot Difficulty Level Selector */
+.level-selector {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.level-selector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.level-selector-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.level-elo-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--gold);
+  background: var(--gold-soft);
+  border: 1px solid rgba(212, 166, 86, 0.35);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 440px) {
+  .level-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.level-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 8px;
+  padding: 7px 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.level-option.tier-1 { border-left-color: #66bb6a; }
+.level-option.tier-2 { border-left-color: #8bc34a; }
+.level-option.tier-3 { border-left-color: #42a5f5; }
+.level-option.tier-4 { border-left-color: #d4a656; }
+.level-option.tier-5 { border-left-color: #ff7043; }
+.level-option.tier-6 { border-left-color: #ef5350; }
+
+.level-option:hover:not(:disabled) {
+  background: #332821;
+  border-color: rgba(212, 166, 86, 0.65);
+  transform: translateY(-1px);
+}
+
+.level-option.active {
+  background: linear-gradient(135deg, rgba(212, 166, 86, 0.2), rgba(212, 166, 86, 0.08));
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(212, 166, 86, 0.3), 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.level-option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.level-opt-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.level-option.active .level-opt-title {
+  color: #f6cf7f;
+}
+
+.level-opt-meta {
+  font-size: 0.69rem;
+  color: var(--muted);
+}
+
+.level-details {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #16110e;
+  border: 1px solid var(--border);
+}
+
+.level-desc {
+  font-size: 0.77rem;
+  color: #d6ccc2;
+  line-height: 1.38;
+  margin-bottom: 6px;
+}
+
+.level-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.level-spec-chip {
+  font-size: 0.7rem;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+
+.level-spec-chip.custom {
+  color: var(--gold);
+  border-color: rgba(212, 166, 86, 0.45);
+}
+
 /* Controls */
 .controls-row {
   display: grid;

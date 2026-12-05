@@ -109,6 +109,19 @@
 
           <!-- Game Controls Card -->
           <div class="card controls-card">
+            <!-- Bot Difficulty Level Selector -->
+            <div class="level-selector" id="bot-level-selector">
+              <div class="level-selector-head">
+                <span class="level-selector-label">Cấp độ Bot</span>
+                <span class="level-elo-pill" id="selected-level-elo">Cấp 4 · ~1600 Elo</span>
+              </div>
+              <div class="level-grid" id="bot-level-grid" role="radiogroup" aria-label="Tùy chọn cấp độ Bot"></div>
+              <div class="level-details" id="bot-level-details">
+                <div class="level-desc" id="selected-level-desc">Cân bằng tốc độ và sức tính, khai trung tàn sắc bén.</div>
+                <div class="level-specs" id="selected-level-specs"></div>
+              </div>
+            </div>
+
             <div class="controls-row">
               <div class="field">
                 <label for="select-side">Phe của bạn</label>
@@ -118,12 +131,13 @@
                 </select>
               </div>
               <div class="field">
-                <label for="select-depth">Trí tuệ tìm kiếm</label>
+                <label for="select-depth">Độ sâu tìm kiếm</label>
                 <select id="select-depth">
                   <option value="1">Cấp tốc (Độ sâu 1)</option>
                   <option value="2">Nhanh (Độ sâu 2)</option>
                   <option value="3" selected>Cân bằng (Độ sâu 3)</option>
                   <option value="4">Chuyên sâu (Độ sâu 4)</option>
+                  <option value="5">Tối đa (Độ sâu 5)</option>
                 </select>
               </div>
             </div>

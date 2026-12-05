@@ -4,6 +4,7 @@ Trang web đánh **Cờ Tướng (Xiangqi)** tích hợp AI tự học **Alpha-B
 
 ## Tính năng chính
 - **Luật Cờ Tướng chuẩn**: Tướng đối mặt (Flying General), cản chân Mã, cản mắt Tượng & cấm qua sông, Pháo nhảy ngòi, Tốt qua sông, Chiếu / Chiếu bí / Hết nước đi.
+- **Hệ thống 6 cấp độ Bot tùy chọn**: từ **Cấp 1 · Tập sự (~800 Elo)** đến **Cấp 6 · Đại sư (~2200 Elo)** với độ sâu tìm kiếm, sách khai cuộc, giới hạn Quiescence, nhiễu đánh giá và tỷ lệ đi lỗi riêng biệt (kèm tùy chỉnh độ sâu độc lập 1–5).
 - **Bot AI tự học & thăng cấp**:
   - Thuật toán **Iterative Deepening Alpha-Beta**, **Transposition Table**, **Quiescence Search**, **MVV-LVA**, **Killer & History Heuristic**.
   - **TD-Leaf(λ)**: tự điều chỉnh giá trị quân cờ, bảng vị trí (PST Heatmap), trọng số chiến thuật và **Sách khai cuộc tự nhớ**.

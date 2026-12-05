@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 
-from xiangqi.ai import XiangqiAI
+from xiangqi.ai import BOT_LEVELS, DEFAULT_BOT_LEVEL, XiangqiAI, get_bot_level
 from xiangqi.brain import BotBrain
 from xiangqi.engine import (
     BLACK,
@@ -39,7 +39,8 @@ class GameSession:
         self.ai = XiangqiAI(brain)
         self.board = XiangqiBoard()
         self.human_color: int = RED
-        self.search_depth: int = 3
+        self.bot_level: str = DEFAULT_BOT_LEVEL
+        self.search_depth: int = get_bot_level(self.bot_level)["depth"]
         self.learn_from_human: bool = True
 
         self.move_history: List[Dict[str, Any]] = []
@@ -52,12 +53,29 @@ class GameSession:
         self.trace_scores_red: List[float] = []
         self.opening_moves: List[Tuple[int, str]] = []
 
-    def new_game(self, human_color: int = RED, depth: Optional[int] = None, learn: Optional[bool] = None) -> None:
+    def set_bot_level(self, level_key: Any, depth_override: Optional[int] = None) -> None:
+        with self.lock:
+            cfg = get_bot_level(level_key)
+            self.bot_level = cfg["id"]
+            if depth_override is not None:
+                self.search_depth = max(1, min(5, int(depth_override)))
+            else:
+                self.search_depth = int(cfg["depth"])
+
+    def new_game(
+        self,
+        human_color: int = RED,
+        depth: Optional[int] = None,
+        learn: Optional[bool] = None,
+        bot_level: Optional[Any] = None,
+    ) -> None:
         with self.lock:
             self.board = XiangqiBoard()
             self.human_color = human_color
-            if depth is not None:
-                self.search_depth = max(1, min(4, int(depth)))
+            if bot_level is not None:
+                self.set_bot_level(bot_level, depth_override=depth)
+            elif depth is not None:
+                self.search_depth = max(1, min(5, int(depth)))
             if learn is not None:
                 self.learn_from_human = bool(learn)
             self.move_history = []
@@ -142,13 +160,18 @@ class GameSession:
             if self.board.turn == self.human_color:
                 return False, "Đang là lượt của người chơi."
 
-            time_budget = {1: 0.3, 2: 0.7, 3: 1.4, 4: 2.8}.get(self.search_depth, 1.4)
+            cfg = get_bot_level(self.bot_level)
+            depth_budget = {1: 0.3, 2: 0.7, 3: 1.4, 4: 2.8, 5: 4.5}.get(self.search_depth, 1.4)
+            time_budget = cfg["time_limit_sec"] if self.search_depth == cfg["depth"] else depth_budget
             sr = self.ai.search(
                 self.board,
                 max_depth=self.search_depth,
                 time_limit_sec=time_budget,
-                use_book=True,
-                explore_temp=0.0,
+                use_book=cfg["use_book"],
+                explore_temp=cfg["explore_temp"],
+                q_max_ply=cfg["q_max_ply"],
+                eval_noise=cfg["eval_noise"],
+                blunder_rate=cfg["blunder_rate"],
             )
             if sr.move is None:
                 res = -self.board.turn
@@ -194,6 +217,7 @@ class GameSession:
                 "depth": sr.depth,
                 "pv_vi": pv_vi,
                 "from_book": sr.from_book,
+                "bot_level": self.bot_level,
             })
 
             res = self._current_result()
@@ -265,6 +289,9 @@ class GameSession:
                 "fen": self.board.to_fen(),
                 "turn": "red" if self.board.turn == RED else "black",
                 "human_color": "red" if self.human_color == RED else "black",
+                "bot_level": self.bot_level,
+                "bot_level_info": get_bot_level(self.bot_level),
+                "bot_levels": BOT_LEVELS,
                 "search_depth": self.search_depth,
                 "learn_from_human": self.learn_from_human,
                 "in_check": {
@@ -375,7 +402,8 @@ class XiangqiHandler(BaseHTTPRequestHandler):
             human_color = BLACK if side_str == "black" else RED
             depth = body.get("depth")
             learn = body.get("learn_from_human")
-            SESSION.new_game(human_color=human_color, depth=depth, learn=learn)
+            bot_level = body.get("bot_level")
+            SESSION.new_game(human_color=human_color, depth=depth, learn=learn, bot_level=bot_level)
             self._send_json(SESSION.to_dict())
             return
 
@@ -422,8 +450,10 @@ class XiangqiHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             with SESSION.lock:
-                if "depth" in body:
-                    SESSION.search_depth = max(1, min(4, int(body["depth"])))
+                if "bot_level" in body:
+                    SESSION.set_bot_level(body["bot_level"], depth_override=body.get("depth"))
+                elif "depth" in body:
+                    SESSION.search_depth = max(1, min(5, int(body["depth"])))
                 if "learn_from_human" in body:
                     SESSION.learn_from_human = bool(body["learn_from_human"])
             self._send_json(SESSION.to_dict())

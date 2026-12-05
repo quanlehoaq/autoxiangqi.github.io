@@ -13,6 +13,122 @@
   const INF = 50000;
   const EVAL_SCALE = 500.0;
   const STORAGE_KEY = "ky_dao_ai_brain_v1";
+  const SETTINGS_STORAGE_KEY = "ky_dao_ai_settings_v1";
+  const DEFAULT_BOT_LEVEL = "advanced";
+
+  const BOT_LEVELS = [
+    {
+      id: "beginner",
+      level: 1,
+      name: "Tập sự",
+      icon: "🌱",
+      elo: 800,
+      depth: 1,
+      time_limit_sec: 0.25,
+      use_book: false,
+      q_max_ply: 0,
+      explore_temp: 150.0,
+      eval_noise: 70,
+      blunder_rate: 0.22,
+      accuracy_label: "Thấp",
+      description: "Phù hợp người mới tập chơi, hay bỏ sót nước chiến thuật.",
+    },
+    {
+      id: "amateur",
+      level: 2,
+      name: "Nghiệp dư",
+      icon: "🎯",
+      elo: 1050,
+      depth: 2,
+      time_limit_sec: 0.50,
+      use_book: false,
+      q_max_ply: 2,
+      explore_temp: 55.0,
+      eval_noise: 30,
+      blunder_rate: 0.08,
+      accuracy_label: "Cơ bản",
+      description: "Biết ăn quân và phòng thủ cơ bản, thỉnh thoảng đi lỗi.",
+    },
+    {
+      id: "intermediate",
+      level: 3,
+      name: "Trung cấp",
+      icon: "♟",
+      elo: 1300,
+      depth: 2,
+      time_limit_sec: 0.85,
+      use_book: true,
+      q_max_ply: 3,
+      explore_temp: 18.0,
+      eval_noise: 10,
+      blunder_rate: 0.0,
+      accuracy_label: "Khá",
+      description: "Đánh chắc tay, biết dùng sách khai cuộc và ít mắc sai lầm.",
+    },
+    {
+      id: "advanced",
+      level: 4,
+      name: "Cao thủ",
+      icon: "🔥",
+      elo: 1600,
+      depth: 3,
+      time_limit_sec: 1.40,
+      use_book: true,
+      q_max_ply: 4,
+      explore_temp: 0.0,
+      eval_noise: 0,
+      blunder_rate: 0.0,
+      accuracy_label: "Cao",
+      description: "Cân bằng tốc độ và sức tính, khai trung tàn sắc bén.",
+    },
+    {
+      id: "master",
+      level: 5,
+      name: "Kiện tướng",
+      icon: "⚔",
+      elo: 1900,
+      depth: 4,
+      time_limit_sec: 2.80,
+      use_book: true,
+      q_max_ply: 4,
+      explore_temp: 0.0,
+      eval_noise: 0,
+      blunder_rate: 0.0,
+      accuracy_label: "Rất cao",
+      description: "Tính sâu 4 nước, xử lý chiến thuật và tàn cuộc chuẩn xác.",
+    },
+    {
+      id: "grandmaster",
+      level: 6,
+      name: "Đại sư",
+      icon: "👑",
+      elo: 2200,
+      depth: 5,
+      time_limit_sec: 4.50,
+      use_book: true,
+      q_max_ply: 6,
+      explore_temp: 0.0,
+      eval_noise: 0,
+      blunder_rate: 0.0,
+      accuracy_label: "Tối đa",
+      description: "Sức mạnh tối đa, tính sâu và tìm đòn sát cục tinh vi.",
+    },
+  ];
+
+  const BOT_LEVELS_BY_ID = Object.fromEntries(BOT_LEVELS.map((l) => [l.id, l]));
+  const BOT_LEVELS_BY_NUM = Object.fromEntries(BOT_LEVELS.map((l) => [l.level, l]));
+
+  function getBotLevel(levelKey) {
+    if (typeof levelKey === "number") {
+      return BOT_LEVELS_BY_NUM[levelKey] || BOT_LEVELS_BY_ID[DEFAULT_BOT_LEVEL];
+    }
+    if (typeof levelKey === "string") {
+      const k = levelKey.trim().toLowerCase();
+      if (BOT_LEVELS_BY_ID[k]) return BOT_LEVELS_BY_ID[k];
+      if (/^\d+$/.test(k)) return BOT_LEVELS_BY_NUM[Number(k)] || BOT_LEVELS_BY_ID[DEFAULT_BOT_LEVEL];
+    }
+    return BOT_LEVELS_BY_ID[DEFAULT_BOT_LEVEL];
+  }
 
   const START_FEN = "rheakaehr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RHEAKAEHR r - - 0 1";
 
@@ -856,6 +972,7 @@
       this.nodes = 0;
       this.deadline = 0;
       this.weights = [];
+      this.qMaxPly = 4;
     }
 
     _scoreMove(board, m, ttMove, ply) {
@@ -886,8 +1003,8 @@
       if (!inCheck) {
         if (standPat >= beta) return [beta, []];
         if (standPat > alpha) alpha = standPat;
-        if (qPly >= 4) return [alpha, []];
-      } else if (qPly >= 4) {
+        if (qPly >= this.qMaxPly) return [alpha, []];
+      } else if (qPly >= this.qMaxPly) {
         return [standPat, []];
       }
 
@@ -990,13 +1107,26 @@
       return [bestScore, bestPv];
     }
 
-    search(board, { maxDepth = 3, timeLimitMs = 1400, weights = null, useBook = true, exploreTemp = 0 } = {}) {
+    search(
+      board,
+      {
+        maxDepth = 3,
+        timeLimitMs = 1400,
+        weights = null,
+        useBook = true,
+        exploreTemp = 0,
+        qMaxPly = 4,
+        evalNoise = 0,
+        blunderRate = 0,
+      } = {}
+    ) {
       const start = performance.now();
+      this.qMaxPly = Math.max(0, Number(qMaxPly));
       this.weights = weights ? weights.slice() : this.brain.weights.slice();
       const legal = board.generateLegalMoves();
       if (!legal.length) return { move: null, scoreCp: -MATE_SCORE, scoreRedCp: -MATE_SCORE * board.turn, depth: 0, nodes: 0, elapsedMs: 0, pv: [], leafFeatures: null, leafScoreRed: 0, fromBook: false };
 
-      if (useBook && this.brain && exploreTemp <= 0 && board.undoStack.length < 16) {
+      if (useBook && this.brain && blunderRate <= 0 && exploreTemp <= 25 && board.undoStack.length < 16) {
         const legalSet = new Set(legal.map(moveToUci));
         const bUci = this.brain.queryOpeningBook(board.hashKey(), board.turn, legalSet);
         if (bUci) {
@@ -1018,32 +1148,67 @@
       this.deadline = 0;
 
       let bestMove = legal[0], bestScore = 0, bestPv = [bestMove], completedDepth = 0;
-      if (exploreTemp > 0 && legal.length > 1) {
-        const scored = [];
-        for (const m of legal) {
-          board.makeMove(m);
-          const [sc, pv] = this._negamax(board, Math.max(0, maxDepth - 1), -INF, INF, 1, true);
-          board.undoMove();
-          scored.push([m, -sc, [m, ...pv]]);
+      const useRootSampling = (exploreTemp > 0 || evalNoise > 0 || blunderRate > 0) && legal.length > 1;
+      const searchBoard = board.clone();
+
+      if (useRootSampling) {
+        let rootScores = [];
+        const targetDepth = Math.max(1, maxDepth);
+        for (let d = 1; d <= targetDepth; d++) {
+          if (d >= 2 && timeLimitMs > 0) this.deadline = start + timeLimitMs;
+          const curScores = [];
+          try {
+            for (const m of legal) {
+              searchBoard.makeMove(m);
+              const [sc, pv] = this._negamax(searchBoard, d - 1, -INF, INF, 1, true);
+              searchBoard.undoMove();
+              curScores.push([m, -sc, [m, ...pv]]);
+            }
+            rootScores = curScores;
+            completedDepth = d;
+          } catch (e) {
+            if (e.message !== "TIMEOUT") throw e;
+            break;
+          }
+          if (timeLimitMs > 0 && performance.now() - start >= timeLimitMs * 0.65) break;
         }
-        scored.sort((a, b) => b[1] - a[1]);
-        const top = scored.slice(0, Math.min(5, scored.length));
-        const maxS = top[0][1];
-        const probs = top.map((it) => Math.exp(Math.max(-20, (it[1] - maxS) / Math.max(1, exploreTemp))));
-        const sumP = probs.reduce((a, b) => a + b, 0);
-        let r = Math.random() * sumP;
-        let picked = top[0];
-        for (let i = 0; i < top.length; i++) {
-          r -= probs[i];
-          if (r <= 0) { picked = top[i]; break; }
+
+        if (rootScores.length) {
+          rootScores.sort((a, b) => b[1] - a[1]);
+          let picked;
+          if (blunderRate > 0 && Math.random() < blunderRate && rootScores.length > 2) {
+            const subPool = rootScores.slice(1, Math.min(10, rootScores.length));
+            const safePool = subPool.filter((it) => it[1] > -MATE_SCORE + 50);
+            const pool = safePool.length ? safePool : subPool;
+            picked = pool[Math.floor(Math.random() * pool.length)];
+          } else {
+            const noisyItems = rootScores.map((item) => {
+              const noise = evalNoise > 0 ? Math.round((Math.random() * 2 - 1) * evalNoise) : 0;
+              return [item, item[1] + noise];
+            });
+            noisyItems.sort((a, b) => b[1] - a[1]);
+            if (exploreTemp > 0) {
+              const top = noisyItems.slice(0, Math.min(6, noisyItems.length));
+              const maxS = top[0][1];
+              const probs = top.map((it) => Math.exp(Math.max(-20, (it[1] - maxS) / Math.max(1, exploreTemp))));
+              const sumP = probs.reduce((a, b) => a + b, 0);
+              let r = Math.random() * sumP;
+              picked = top[0][0];
+              for (let i = 0; i < top.length; i++) {
+                r -= probs[i];
+                if (r <= 0) { picked = top[i][0]; break; }
+              }
+            } else {
+              picked = noisyItems[0][0];
+            }
+          }
+          [bestMove, bestScore, bestPv] = picked;
         }
-        [bestMove, bestScore, bestPv] = picked;
-        completedDepth = maxDepth;
       } else {
         for (let d = 1; d <= maxDepth; d++) {
           if (d >= 2 && timeLimitMs > 0) this.deadline = start + timeLimitMs;
           try {
-            const [sc, pv] = this._negamax(board, d, -INF, INF, 0, true);
+            const [sc, pv] = this._negamax(searchBoard, d, -INF, INF, 0, true);
             if (pv && pv.length) { bestMove = pv[0]; bestScore = sc; bestPv = pv; }
             completedDepth = d;
             if (Math.abs(bestScore) >= MATE_SCORE - 50) break;
@@ -1089,8 +1254,10 @@
       this.ai = new XiangqiAI(this.brain);
       this.board = new XiangqiBoard();
       this.humanColor = RED;
-      this.searchDepth = 3;
+      this.botLevel = DEFAULT_BOT_LEVEL;
+      this.searchDepth = getBotLevel(this.botLevel).depth;
       this.learnFromHuman = true;
+      this._loadSettings();
       this.moveHistory = [];
       this.evalRedCp = 0;
       this.resignedWinner = null;
@@ -1114,6 +1281,44 @@
       };
       this.stopRequested = false;
       this.checkpointWeights = defaultWeights();
+    }
+
+    _loadSettings() {
+      try {
+        const raw = global.localStorage.getItem(SETTINGS_STORAGE_KEY);
+        if (!raw) return;
+        const s = JSON.parse(raw);
+        if (s.botLevel !== undefined) {
+          const cfg = getBotLevel(s.botLevel);
+          this.botLevel = cfg.id;
+          this.searchDepth = cfg.depth;
+        }
+        if (s.searchDepth !== undefined) {
+          this.searchDepth = Math.max(1, Math.min(5, Number(s.searchDepth)));
+        }
+        if (s.learnFromHuman !== undefined) {
+          this.learnFromHuman = Boolean(s.learnFromHuman);
+        }
+      } catch (_) {}
+    }
+
+    _saveSettings() {
+      try {
+        global.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+          botLevel: this.botLevel,
+          searchDepth: this.searchDepth,
+          learnFromHuman: this.learnFromHuman,
+        }));
+      } catch (_) {}
+    }
+
+    setBotLevel(levelKey, depthOverride = undefined) {
+      const cfg = getBotLevel(levelKey);
+      this.botLevel = cfg.id;
+      this.searchDepth = depthOverride !== undefined && depthOverride !== null
+        ? Math.max(1, Math.min(5, Number(depthOverride)))
+        : cfg.depth;
+      this._saveSettings();
     }
 
     _logTrain(msg) {
@@ -1167,6 +1372,9 @@
         fen: this.board.toFen(),
         turn: this.board.turn === RED ? "red" : "black",
         human_color: this.humanColor === RED ? "red" : "black",
+        bot_level: this.botLevel,
+        bot_level_info: getBotLevel(this.botLevel),
+        bot_levels: BOT_LEVELS,
         search_depth: this.searchDepth,
         learn_from_human: this.learnFromHuman,
         in_check: { red: this.board.isInCheck(RED), black: this.board.isInCheck(BLACK) },
@@ -1190,8 +1398,13 @@
       if (url.endsWith("/api/new-game")) {
         this.board = new XiangqiBoard();
         this.humanColor = String(body?.human_color || "red").toLowerCase() === "black" ? BLACK : RED;
-        if (body?.depth !== undefined) this.searchDepth = Math.max(1, Math.min(4, Number(body.depth)));
+        if (body?.bot_level !== undefined && body?.bot_level !== null) {
+          this.setBotLevel(body.bot_level, body.depth);
+        } else if (body?.depth !== undefined) {
+          this.searchDepth = Math.max(1, Math.min(5, Number(body.depth)));
+        }
         if (body?.learn_from_human !== undefined) this.learnFromHuman = Boolean(body.learn_from_human);
+        this._saveSettings();
         this.moveHistory = [];
         this.evalRedCp = 0;
         this.resignedWinner = null;
@@ -1234,8 +1447,18 @@
         if (this._currentResult() !== null) throw new Error("Ván cờ đã kết thúc.");
         // Yield briefly so UI renders thinking indicator
         await new Promise((r) => setTimeout(r, 20));
-        const budget = { 1: 300, 2: 700, 3: 1400, 4: 2600 }[this.searchDepth] || 1400;
-        const sr = this.ai.search(this.board, { maxDepth: this.searchDepth, timeLimitMs: budget, useBook: true });
+        const cfg = getBotLevel(this.botLevel);
+        const depthBudget = { 1: 300, 2: 700, 3: 1400, 4: 2600, 5: 4200 }[this.searchDepth] || 1400;
+        const budget = this.searchDepth === cfg.depth ? Math.round(cfg.time_limit_sec * 1000) : depthBudget;
+        const sr = this.ai.search(this.board, {
+          maxDepth: this.searchDepth,
+          timeLimitMs: budget,
+          useBook: cfg.use_book,
+          exploreTemp: cfg.explore_temp,
+          qMaxPly: cfg.q_max_ply,
+          evalNoise: cfg.eval_noise,
+          blunderRate: cfg.blunder_rate,
+        });
         if (!sr.move) {
           this._maybeLearnHumanGame(-this.board.turn);
           throw new Error("Bot hết nước đi.");
@@ -1259,6 +1482,7 @@
           from_sq: move[0], to_sq: move[1], piece, captured,
           side: side === RED ? "red" : "black", eval_red_cp: sr.scoreRedCp,
           nodes: sr.nodes, elapsed_ms: sr.elapsedMs, depth: sr.depth, from_book: sr.fromBook,
+          bot_level: this.botLevel,
         });
         this._maybeLearnHumanGame(this._currentResult());
         return this.getState();
@@ -1297,8 +1521,13 @@
         return this.getState();
       }
       if (url.endsWith("/api/settings")) {
-        if (body.depth !== undefined) this.searchDepth = Math.max(1, Math.min(4, Number(body.depth)));
-        if (body.learn_from_human !== undefined) this.learnFromHuman = Boolean(body.learn_from_human);
+        if (body?.bot_level !== undefined && body?.bot_level !== null) {
+          this.setBotLevel(body.bot_level, body.depth);
+        } else if (body?.depth !== undefined) {
+          this.searchDepth = Math.max(1, Math.min(5, Number(body.depth)));
+        }
+        if (body?.learn_from_human !== undefined) this.learnFromHuman = Boolean(body.learn_from_human);
+        this._saveSettings();
         return this.getState();
       }
       if (url.endsWith("/api/brain/reset")) {

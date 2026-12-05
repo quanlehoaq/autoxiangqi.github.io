@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
-from xiangqi.ai import XiangqiAI
+from xiangqi.ai import BOT_LEVELS, DEFAULT_BOT_LEVEL, XiangqiAI, get_bot_level
 from xiangqi.brain import BotBrain
 from xiangqi.engine import BLACK, RED, XiangqiBoard, move_to_uci, uci_to_move
 from xiangqi.trainer import SelfLearningTrainer
@@ -137,6 +137,40 @@ class TestBrainAndSelfLearning(unittest.TestCase):
         res = ai.search(board, max_depth=2, time_limit_sec=1.0, use_book=False)
         self.assertEqual(move_to_uci(res.move), "b7b9")
 
+    def test_bot_difficulty_levels_config_and_search(self):
+        self.assertEqual(len(BOT_LEVELS), 6)
+        self.assertEqual(get_bot_level(None)["id"], DEFAULT_BOT_LEVEL)
+        self.assertEqual(get_bot_level("beginner")["level"], 1)
+        self.assertEqual(get_bot_level(6)["id"], "grandmaster")
+        self.assertEqual(get_bot_level("3")["id"], "intermediate")
+        self.assertEqual(get_bot_level("unknown")["id"], DEFAULT_BOT_LEVEL)
+
+        # Beginner search with noise/blunder/zero quiescence should still return a legal move
+        # and leave the input board completely untouched.
+        board = XiangqiBoard()
+        fen_before = board.to_fen()
+        brain = BotBrain.__new__(BotBrain)
+        import threading
+        brain.lock = threading.RLock()
+        from xiangqi.brain import default_weights
+        brain.weights = default_weights()
+        brain.opening_book = {}
+        ai = XiangqiAI(brain)
+        cfg = get_bot_level("beginner")
+        res = ai.search(
+            board,
+            max_depth=cfg["depth"],
+            time_limit_sec=cfg["time_limit_sec"],
+            use_book=cfg["use_book"],
+            explore_temp=cfg["explore_temp"],
+            q_max_ply=cfg["q_max_ply"],
+            eval_noise=cfg["eval_noise"],
+            blunder_rate=cfg["blunder_rate"],
+        )
+        self.assertIsNotNone(res.move)
+        self.assertIn(res.move, board.generate_legal_moves())
+        self.assertEqual(board.to_fen(), fen_before)
+
 
 class TestServerEndpoints(unittest.TestCase):
     def test_http_gameplay_and_training_api(self):
@@ -164,6 +198,20 @@ class TestServerEndpoints(unittest.TestCase):
             st = post_json("/api/new-game", {"human_color": "red", "depth": 2})
             self.assertEqual(st["turn"], "red")
             self.assertEqual(len(st["legal_moves"]), 44)
+            self.assertEqual(len(st["bot_levels"]), 6)
+
+            st = post_json("/api/settings", {"bot_level": "beginner"})
+            self.assertEqual(st["bot_level"], "beginner")
+            self.assertEqual(st["bot_level_info"]["level"], 1)
+            self.assertEqual(st["search_depth"], 1)
+
+            st = post_json("/api/settings", {"bot_level": "grandmaster"})
+            self.assertEqual(st["bot_level"], "grandmaster")
+            self.assertEqual(st["search_depth"], 5)
+
+            st = post_json("/api/new-game", {"human_color": "red", "bot_level": "amateur"})
+            self.assertEqual(st["bot_level"], "amateur")
+            self.assertEqual(st["search_depth"], 2)
 
             st = post_json("/api/move", {"uci": "b2e2"})
             self.assertEqual(st["turn"], "black")
