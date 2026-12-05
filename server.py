@@ -26,6 +26,7 @@ from xiangqi.trainer import SelfLearningTrainer
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(ROOT_DIR, "static")
+CHESS_DIR = os.path.join(ROOT_DIR, "chess")
 MODEL_PATH = os.path.join(ROOT_DIR, "models", "bot_brain.json")
 
 
@@ -351,11 +352,46 @@ class XiangqiHandler(BaseHTTPRequestHandler):
             mime = "text/css; charset=utf-8"
         elif file_path.endswith(".html"):
             mime = "text/html; charset=utf-8"
+        elif file_path.endswith(".mp4"):
+            mime = "video/mp4"
+
+        file_size = os.path.getsize(file_path)
+        range_header = self.headers.get("Range")
+        if range_header and range_header.startswith("bytes="):
+            try:
+                range_spec = range_header[len("bytes="):].split(",")[0].strip()
+                start_s, end_s = range_spec.split("-", 1)
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else file_size - 1
+                if start < 0 or end >= file_size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.end_headers()
+                    return
+                length = end - start + 1
+                with open(file_path, "rb") as f:
+                    f.seek(start)
+                    chunk = f.read(length)
+                self.send_response(206)
+                self.send_header("Content-Type", mime or "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+            except ValueError:
+                pass
+
         with open(file_path, "rb") as f:
             content = f.read()
         self.send_response(200)
         self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(len(content)))
+        if file_path.endswith(".mp4"):
+            self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
         self.wfile.write(content)
 
@@ -370,6 +406,14 @@ class XiangqiHandler(BaseHTTPRequestHandler):
             rel = os.path.normpath(path[len("/static/"):]).lstrip("\\/")
             full = os.path.abspath(os.path.join(STATIC_DIR, rel))
             if not full.startswith(os.path.abspath(STATIC_DIR)):
+                self.send_error(403, "Forbidden")
+                return
+            self._serve_file(full)
+            return
+        if path.startswith("/chess/"):
+            rel = os.path.normpath(path[len("/chess/"):]).lstrip("\\/")
+            full = os.path.abspath(os.path.join(CHESS_DIR, rel))
+            if not full.startswith(os.path.abspath(CHESS_DIR)):
                 self.send_error(403, "Forbidden")
                 return
             self._serve_file(full)

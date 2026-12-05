@@ -155,6 +155,10 @@
               <input type="checkbox" id="chk-learn-human" checked />
               <span>Cho phép Bot tự rút kinh nghiệm sau khi đấu với bạn</span>
             </label>
+            <label class="toggle-row">
+              <input type="checkbox" id="chk-finisher-fx" checked />
+              <span>Hiệu ứng video khi kết liễu quân cờ</span>
+            </label>
           </div>
 
           <!-- Move History & Engine Analysis -->
@@ -269,6 +273,29 @@
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Piece Capture / Checkmate Cinematic Video Overlay -->
+  <div id="finisher-overlay" class="finisher-overlay hidden" role="dialog" aria-modal="true" aria-label="Hiệu ứng kết liễu quân cờ">
+    <div class="finisher-stage" id="finisher-stage">
+      <div class="finisher-topbar">
+        <div class="finisher-title-group">
+          <div class="finisher-emblem" id="finisher-emblem">車</div>
+          <div>
+            <div class="finisher-title" id="finisher-title">Xe Đen bị kết liễu!</div>
+            <div class="finisher-subtitle" id="finisher-subtitle"></div>
+          </div>
+        </div>
+        <button type="button" class="finisher-skip-btn" id="btn-finisher-skip">Bỏ qua · Esc</button>
+      </div>
+      <div class="finisher-video-wrap">
+        <video id="finisher-video" class="finisher-video" playsinline preload="auto"></video>
+        <div class="finisher-vignette"></div>
+      </div>
+      <div class="finisher-progress-track">
+        <div class="finisher-progress-fill" id="finisher-progress-fill"></div>
+      </div>
+    </div>
   </div>
 
   <script src="static/local-ai.js"></script>

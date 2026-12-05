@@ -11,15 +11,37 @@
     P: "兵", p: "卒",
   };
 
+  const FINISHER_FX_KEY = "ky_dao_ai_finisher_fx_v1";
+  const FINISHER_VIDEOS = {
+    K: { src: "chess/cung.mp4", name: "Tướng" },
+    A: { src: "chess/si.mp4", name: "Sĩ" },
+    E: { src: "chess/tuong.mp4", name: "Tượng" },
+    H: { src: "chess/ma.mp4", name: "Mã" },
+    R: { src: "chess/ngua.mp4", name: "Xe" },
+    C: { src: "chess/phao.mp4", name: "Pháo" },
+    P: { src: "chess/chot.mp4", name: "Tốt" },
+  };
+
   let state = null;
   let selectedSq = null;
   let hintMove = null;
   let flipped = false;
   let botBusy = false;
   let soundOn = true;
+  let finisherFxOn = true;
+  let finisherActive = false;
+  let finisherDismiss = null;
+  let captureImpactSq = null;
+  let captureImpactTimer = null;
+  let gameGeneration = 0;
   let trainPoller = null;
   let audioCtx = null;
   let localBackend = null;
+
+  try {
+    const savedFx = window.localStorage.getItem(FINISHER_FX_KEY);
+    if (savedFx !== null) finisherFxOn = savedFx !== "0";
+  } catch (_) {}
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
@@ -176,6 +198,7 @@
       if (sq === selectedSq) cell.classList.add("selected");
       if (sq === lastFrom) cell.classList.add("last-from");
       if (sq === lastTo) cell.classList.add("last-to");
+      if (sq === captureImpactSq) cell.classList.add("capture-impact");
       if (hintMove && (sq === hintMove.from_sq || sq === hintMove.to_sq)) {
         cell.classList.add("hint-cell");
       }
@@ -210,8 +233,159 @@
     }
   }
 
+  function triggerCaptureImpact(sq) {
+    if (sq === null || sq === undefined || sq < 0) return;
+    captureImpactSq = sq;
+    if (captureImpactTimer) clearTimeout(captureImpactTimer);
+    captureImpactTimer = setTimeout(() => {
+      captureImpactSq = null;
+      captureImpactTimer = null;
+    }, 650);
+  }
+
+  function resolveFinisherEvent(curState, lastMove, capturedPiece, attackerPiece) {
+    if (!curState) return null;
+    if (!curState.resigned && (curState.game_result === "red" || curState.game_result === "black")) {
+      const defeatedKing = curState.game_result === "red" ? "k" : "K";
+      return {
+        piece: defeatedKing,
+        attacker: attackerPiece || (lastMove && lastMove.piece) || "",
+        moveVi: (lastMove && lastMove.vi) || "",
+        toSq: lastMove ? lastMove.to_sq : -1,
+        isCheckmate: true,
+      };
+    }
+    if (capturedPiece) {
+      return {
+        piece: capturedPiece,
+        attacker: attackerPiece || (lastMove && lastMove.piece) || "",
+        moveVi: (lastMove && lastMove.vi) || "",
+        toSq: lastMove ? lastMove.to_sq : -1,
+        isCheckmate: false,
+      };
+    }
+    return null;
+  }
+
+  function dismissFinisher() {
+    if (typeof finisherDismiss === "function") {
+      finisherDismiss();
+    }
+  }
+
+  function playFinisherEffect(info) {
+    if (!info || !finisherFxOn) return Promise.resolve();
+    const type = info.piece.toUpperCase();
+    const meta = FINISHER_VIDEOS[type];
+    if (!meta) return Promise.resolve();
+
+    dismissFinisher();
+
+    return new Promise((resolve) => {
+      finisherActive = true;
+      const overlay = $("finisher-overlay");
+      const stage = $("finisher-stage");
+      const emblem = $("finisher-emblem");
+      const titleEl = $("finisher-title");
+      const subEl = $("finisher-subtitle");
+      const video = $("finisher-video");
+      const fill = $("finisher-progress-fill");
+
+      const victimIsRed = info.piece === info.piece.toUpperCase();
+      const victimSideVi = victimIsRed ? "Đỏ" : "Đen";
+      emblem.textContent = HANZI[info.piece] || info.piece;
+      emblem.className = `finisher-emblem ${victimIsRed ? "red" : "black"}`;
+      stage.classList.toggle("checkmate", Boolean(info.isCheckmate));
+
+      if (info.isCheckmate) {
+        titleEl.textContent = `Chiếu bí · Tướng ${victimSideVi} thất thủ!`;
+      } else {
+        titleEl.textContent = `${meta.name} ${victimSideVi} bị kết liễu!`;
+      }
+
+      const attackerHanzi = info.attacker ? (HANZI[info.attacker] || info.attacker) : "";
+      const victimHanzi = HANZI[info.piece] || info.piece;
+      subEl.textContent = info.moveVi
+        ? `${info.moveVi}${attackerHanzi ? ` · ${attackerHanzi} kết liễu ${victimHanzi}` : ""}`
+        : `${attackerHanzi ? `${attackerHanzi} kết liễu ${victimHanzi}` : "Đòn kết liễu"}`;
+
+      fill.style.width = "0%";
+
+      let done = false;
+      let rafId = null;
+      let safetyTimer = null;
+      let startDelayTimer = null;
+
+      const finish = () => {
+        if (done) return;
+        done = true;
+        finisherActive = false;
+        finisherDismiss = null;
+        if (startDelayTimer) clearTimeout(startDelayTimer);
+        if (safetyTimer) clearTimeout(safetyTimer);
+        if (rafId) cancelAnimationFrame(rafId);
+
+        video.onended = null;
+        video.onerror = null;
+        try {
+          video.pause();
+          video.currentTime = 0;
+        } catch (_) {}
+
+        overlay.classList.remove("visible");
+        setTimeout(() => {
+          if (!finisherActive) overlay.classList.add("hidden");
+          resolve();
+        }, 200);
+      };
+
+      finisherDismiss = finish;
+
+      const updateProgress = () => {
+        if (done) return;
+        if (video.duration && Number.isFinite(video.duration) && video.duration > 0) {
+          const pct = Math.min(100, Math.max(0, (video.currentTime / video.duration) * 100));
+          fill.style.width = `${pct.toFixed(1)}%`;
+        }
+        rafId = requestAnimationFrame(updateProgress);
+      };
+
+      // Brief 140ms pause so the player sees the piece strike on the board before the cinematic pops up
+      startDelayTimer = setTimeout(() => {
+        if (done) return;
+        overlay.classList.remove("hidden");
+        requestAnimationFrame(() => {
+          if (!done) overlay.classList.add("visible");
+        });
+
+        video.src = meta.src;
+        video.currentTime = 0;
+        video.muted = !soundOn;
+        video.volume = 0.85;
+        video.onended = finish;
+        video.onerror = finish;
+
+        safetyTimer = setTimeout(finish, 9500);
+        rafId = requestAnimationFrame(updateProgress);
+
+        const p = video.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            if (done) return;
+            // Fallback to muted playback if browser blocks unmuted autoplay
+            video.muted = true;
+            const retry = video.play();
+            if (retry && typeof retry.catch === "function") {
+              retry.catch(finish);
+            }
+          });
+        }
+      }, 140);
+    });
+  }
+
   async function onSquareClick(sq) {
-    if (!state || botBusy || state.game_result !== null) return;
+    if (!state || botBusy || finisherActive || state.game_result !== null) return;
     if (state.turn !== state.human_color) return;
 
     const p = state.board[sq];
@@ -237,14 +411,29 @@
   }
 
   async function submitHumanMove(fromSq, toSq) {
-    const captured = Boolean(state.board[toSq]);
+    const gen = gameGeneration;
+    const capturedPiece = state.board[toSq] || "";
+    const attackerPiece = state.board[fromSq] || "";
+    const captured = Boolean(capturedPiece);
     selectedSq = null;
     hintMove = null;
     try {
       state = await api("/api/move", "POST", { from_sq: fromSq, to_sq: toSq });
-      playClack(state.in_check.red || state.in_check.black ? "check" : (captured ? "capture" : "move"));
+      const lm = state.last_move;
+      const finisherInfo = resolveFinisherEvent(state, lm, capturedPiece, attackerPiece);
+      if (captured || (finisherInfo && finisherInfo.isCheckmate)) {
+        triggerCaptureImpact(toSq);
+      }
+      if (!finisherInfo || !finisherFxOn) {
+        playClack(state.in_check.red || state.in_check.black ? "check" : (captured ? "capture" : "move"));
+      }
       renderAll();
 
+      if (finisherInfo) {
+        await playFinisherEffect(finisherInfo);
+      }
+
+      if (gen !== gameGeneration) return;
       if (state.game_result === null && state.turn !== state.human_color) {
         await triggerBotMove();
       }
@@ -260,16 +449,26 @@
     renderPlayerBanners();
     const lvlName = state.bot_level_info ? state.bot_level_info.name : "AI";
     $("engine-telemetry").textContent = `Bot (${lvlName}) đang tính nước đi...`;
+    let finisherInfo = null;
     try {
       state = await api("/api/bot-move", "POST", {});
       const lm = state.last_move;
       const cap = lm && lm.captured;
-      playClack(state.in_check.red || state.in_check.black ? "check" : (cap ? "capture" : "move"));
+      finisherInfo = resolveFinisherEvent(state, lm, cap || "", (lm && lm.piece) || "");
+      if (cap || (finisherInfo && finisherInfo.isCheckmate)) {
+        triggerCaptureImpact(lm ? lm.to_sq : -1);
+      }
+      if (!finisherInfo || !finisherFxOn) {
+        playClack(state.in_check.red || state.in_check.black ? "check" : (cap ? "capture" : "move"));
+      }
     } catch (err) {
       console.error(err);
     } finally {
       botBusy = false;
       renderAll();
+    }
+    if (finisherInfo) {
+      await playFinisherEffect(finisherInfo);
     }
   }
 
@@ -605,6 +804,7 @@
     $("select-side").value = state.human_color;
     $("select-depth").value = String(state.search_depth);
     $("chk-learn-human").checked = Boolean(state.learn_from_human);
+    $("chk-finisher-fx").checked = Boolean(finisherFxOn);
 
     renderBotLevelSelector();
     renderBoard();
@@ -628,6 +828,8 @@
     });
 
     $("btn-new-game").addEventListener("click", async () => {
+      gameGeneration++;
+      dismissFinisher();
       const humanColor = $("select-side").value;
       const depth = Number($("select-depth").value);
       const learn = $("chk-learn-human").checked;
@@ -649,6 +851,8 @@
 
     $("btn-undo").addEventListener("click", async () => {
       if (botBusy) return;
+      gameGeneration++;
+      dismissFinisher();
       try {
         selectedSq = null;
         hintMove = null;
@@ -687,6 +891,28 @@
     $("btn-sound").addEventListener("click", () => {
       soundOn = !soundOn;
       $("btn-sound").textContent = soundOn ? "🔊 Âm: Bật" : "🔇 Âm: Tắt";
+      const vid = $("finisher-video");
+      if (vid) vid.muted = !soundOn;
+    });
+
+    $("chk-finisher-fx").addEventListener("change", () => {
+      finisherFxOn = $("chk-finisher-fx").checked;
+      try {
+        window.localStorage.setItem(FINISHER_FX_KEY, finisherFxOn ? "1" : "0");
+      } catch (_) {}
+      if (!finisherFxOn) dismissFinisher();
+    });
+
+    $("finisher-overlay").addEventListener("click", () => dismissFinisher());
+    $("btn-finisher-skip").addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismissFinisher();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (finisherActive && (e.key === "Escape" || e.key === " " || e.key === "Enter")) {
+        e.preventDefault();
+        dismissFinisher();
+      }
     });
 
     $("select-depth").addEventListener("change", async () => {
