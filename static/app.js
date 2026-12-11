@@ -12,6 +12,8 @@
   };
 
   const FINISHER_FX_KEY = "ky_dao_ai_finisher_fx_v1";
+  const PVP_SCORE_KEY = "ky_dao_ai_pvp_score_v1";
+  const PVP_AUTO_FLIP_KEY = "ky_dao_ai_pvp_auto_flip_v1";
   const FINISHER_VIDEOS = {
     K: { src: "chess/cung.mp4", name: "Tướng" },
     A: { src: "chess/si.mp4", name: "Sĩ" },
@@ -34,6 +36,9 @@
   let captureImpactSq = null;
   let captureImpactTimer = null;
   let gameGeneration = 0;
+  let scoredGameGen = -1;
+  let pvpScore = { red: 0, draw: 0, black: 0 };
+  let autoFlipPvP = false;
   let trainPoller = null;
   let audioCtx = null;
   let localBackend = null;
@@ -41,10 +46,63 @@
   try {
     const savedFx = window.localStorage.getItem(FINISHER_FX_KEY);
     if (savedFx !== null) finisherFxOn = savedFx !== "0";
+    const savedAutoFlip = window.localStorage.getItem(PVP_AUTO_FLIP_KEY);
+    if (savedAutoFlip !== null) autoFlipPvP = savedAutoFlip === "1";
+    const savedPvpScore = window.localStorage.getItem(PVP_SCORE_KEY);
+    if (savedPvpScore) {
+      const parsed = JSON.parse(savedPvpScore);
+      pvpScore = {
+        red: Math.max(0, Number(parsed.red) || 0),
+        draw: Math.max(0, Number(parsed.draw) || 0),
+        black: Math.max(0, Number(parsed.black) || 0),
+      };
+    }
   } catch (_) {}
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
+
+  function isPvPMode() {
+    return Boolean(state && state.game_mode === "pvp");
+  }
+
+  function savePvPScore() {
+    try {
+      window.localStorage.setItem(PVP_SCORE_KEY, JSON.stringify(pvpScore));
+    } catch (_) {}
+  }
+
+  function recordPvPResult(result, gen) {
+    if (!result || scoredGameGen === gen) return;
+    scoredGameGen = gen;
+    if (result === "red") pvpScore.red++;
+    else if (result === "black") pvpScore.black++;
+    else if (result === "draw") pvpScore.draw++;
+    savePvPScore();
+  }
+
+  function renderFinisherToggle() {
+    const btn = $("btn-skip-finisher-toggle");
+    if (!btn) return;
+    if (finisherFxOn) {
+      btn.textContent = "🎬 Hiệu ứng kết liễu: Bật";
+      btn.classList.remove("skip-active");
+      btn.setAttribute("aria-pressed", "false");
+    } else {
+      btn.textContent = "⏭ Đang bỏ qua hiệu ứng kết liễu";
+      btn.classList.add("skip-active");
+      btn.setAttribute("aria-pressed", "true");
+    }
+  }
+
+  function setFinisherFxEnabled(enabled) {
+    finisherFxOn = Boolean(enabled);
+    try {
+      window.localStorage.setItem(FINISHER_FX_KEY, finisherFxOn ? "1" : "0");
+    } catch (_) {}
+    if (!finisherFxOn) dismissFinisher();
+    renderFinisherToggle();
+  }
 
   function playClack(type = "move") {
     if (!soundOn) return;
@@ -386,11 +444,13 @@
 
   async function onSquareClick(sq) {
     if (!state || botBusy || finisherActive || state.game_result !== null) return;
-    if (state.turn !== state.human_color) return;
+    const pvp = isPvPMode();
+    if (!pvp && state.turn !== state.human_color) return;
 
+    const activeColor = pvp ? state.turn : state.human_color;
     const p = state.board[sq];
-    const isHumanPiece =
-      p && ((state.human_color === "red" && p === p.toUpperCase()) || (state.human_color === "black" && p === p.toLowerCase()));
+    const isOwnPiece =
+      p && ((activeColor === "red" && p === p.toUpperCase()) || (activeColor === "black" && p === p.toLowerCase()));
 
     // Check if clicking a legal destination for currently selected piece
     if (selectedSq !== null) {
@@ -401,7 +461,7 @@
       }
     }
 
-    if (isHumanPiece) {
+    if (isOwnPiece) {
       selectedSq = selectedSq === sq ? null : sq;
       renderBoard();
     } else {
@@ -421,20 +481,29 @@
       state = await api("/api/move", "POST", { from_sq: fromSq, to_sq: toSq });
       const lm = state.last_move;
       const finisherInfo = resolveFinisherEvent(state, lm, capturedPiece, attackerPiece);
-      if (captured || (finisherInfo && finisherInfo.isCheckmate)) {
+      if (finisherFxOn && (captured || (finisherInfo && finisherInfo.isCheckmate))) {
         triggerCaptureImpact(toSq);
       }
       if (!finisherInfo || !finisherFxOn) {
         playClack(state.in_check.red || state.in_check.black ? "check" : (captured ? "capture" : "move"));
       }
+      if (isPvPMode() && state.game_result !== null) {
+        recordPvPResult(state.game_result, gen);
+      }
       renderAll();
 
-      if (finisherInfo) {
+      if (finisherInfo && finisherFxOn) {
         await playFinisherEffect(finisherInfo);
       }
 
       if (gen !== gameGeneration) return;
-      if (state.game_result === null && state.turn !== state.human_color) {
+      if (isPvPMode()) {
+        if (autoFlipPvP && state.game_result === null) {
+          flipped = state.turn === "black";
+          renderBoard();
+          renderPlayerBanners();
+        }
+      } else if (state.game_result === null && state.turn !== state.human_color) {
         await triggerBotMove();
       }
     } catch (err) {
@@ -443,8 +512,9 @@
   }
 
   async function triggerBotMove() {
-    if (botBusy || !state || state.game_result !== null) return;
+    if (botBusy || !state || isPvPMode() || state.game_result !== null) return;
     botBusy = true;
+    renderModeUI();
     renderBotLevelSelector();
     renderPlayerBanners();
     const lvlName = state.bot_level_info ? state.bot_level_info.name : "AI";
@@ -455,7 +525,7 @@
       const lm = state.last_move;
       const cap = lm && lm.captured;
       finisherInfo = resolveFinisherEvent(state, lm, cap || "", (lm && lm.piece) || "");
-      if (cap || (finisherInfo && finisherInfo.isCheckmate)) {
+      if (finisherFxOn && (cap || (finisherInfo && finisherInfo.isCheckmate))) {
         triggerCaptureImpact(lm ? lm.to_sq : -1);
       }
       if (!finisherInfo || !finisherFxOn) {
@@ -467,7 +537,7 @@
       botBusy = false;
       renderAll();
     }
-    if (finisherInfo) {
+    if (finisherInfo && finisherFxOn) {
       await playFinisherEffect(finisherInfo);
     }
   }
@@ -485,30 +555,58 @@
 
   function renderPlayerBanners() {
     if (!state) return;
-    const humanIsRed = state.human_color === "red";
+    const pvp = isPvPMode();
     // Visual top corresponds to Black unless flipped
     const topIsRed = flipped;
-    const topIsHuman = (topIsRed && humanIsRed) || (!topIsRed && !humanIsRed);
     const topSide = topIsRed ? "red" : "black";
     const botSide = topIsRed ? "black" : "red";
 
+    $("top-side-dot").className = `side-dot ${topSide}-dot`;
+    $("bottom-side-dot").className = `side-dot ${botSide}-dot`;
+
+    const topTurn = state.turn === topSide;
+    const topPill = $("top-turn-pill");
+    const botPill = $("bottom-turn-pill");
+
+    if (pvp) {
+      $("top-player-name").textContent = topSide === "red" ? "Người chơi 1 (Đỏ)" : "Người chơi 2 (Đen)";
+      $("bottom-player-name").textContent = botSide === "red" ? "Người chơi 1 (Đỏ)" : "Người chơi 2 (Đen)";
+
+      if (state.game_result !== null) {
+        topPill.className = "turn-pill";
+        botPill.className = "turn-pill";
+        topPill.textContent = "Kết thúc";
+        botPill.textContent = "Kết thúc";
+        return;
+      }
+
+      if (topTurn) {
+        topPill.className = "turn-pill active";
+        topPill.textContent = topSide === "red" ? "Lượt Đỏ" : "Lượt Đen";
+        botPill.className = "turn-pill";
+        botPill.textContent = "Đang chờ";
+      } else {
+        botPill.className = "turn-pill active";
+        botPill.textContent = botSide === "red" ? "Lượt Đỏ" : "Lượt Đen";
+        topPill.className = "turn-pill";
+        topPill.textContent = "Đang chờ";
+      }
+      return;
+    }
+
+    const humanIsRed = state.human_color === "red";
+    const topIsHuman = (topIsRed && humanIsRed) || (!topIsRed && !humanIsRed);
     const lvl = state.bot_level_info;
     const botLabel = lvl
       ? `Bot AI · ${lvl.icon} ${lvl.name} (~${lvl.elo})`
       : `Bot AI · ${state.bot.title}`;
 
-    $("top-side-dot").className = `side-dot ${topSide}-dot`;
-    $("bottom-side-dot").className = `side-dot ${botSide}-dot`;
     $("top-player-name").textContent = topIsHuman
       ? `Bạn (${topSide === "red" ? "Đỏ" : "Đen"})`
       : `${botLabel} (${topSide === "red" ? "Đỏ" : "Đen"})`;
     $("bottom-player-name").textContent = !topIsHuman
       ? `Bạn (${botSide === "red" ? "Đỏ" : "Đen"})`
       : `${botLabel} (${botSide === "red" ? "Đỏ" : "Đen"})`;
-
-    const topTurn = state.turn === topSide;
-    const topPill = $("top-turn-pill");
-    const botPill = $("bottom-turn-pill");
 
     if (state.game_result !== null) {
       topPill.className = "turn-pill";
@@ -535,9 +633,10 @@
     if (!state) return;
     const list = $("move-list");
     const moves = state.move_history || [];
+    const pvp = isPvPMode();
     if (!moves.length) {
       list.innerHTML = `<div class="empty-hint">Chưa có nước đi nào. Chọn quân Đỏ để khai cuộc!</div>`;
-      $("engine-telemetry").textContent = "Sẵn sàng";
+      $("engine-telemetry").textContent = pvp ? "Chế độ 2 người · Lượt Đỏ" : "Sẵn sàng";
       return;
     }
 
@@ -556,6 +655,16 @@
     }
     list.innerHTML = rows.join("");
     list.scrollTop = list.scrollHeight;
+
+    if (pvp) {
+      if (!hintMove) {
+        const turnVi = state.game_result !== null
+          ? "Kết thúc"
+          : (state.turn === "red" ? "Lượt Đỏ" : "Lượt Đen");
+        $("engine-telemetry").textContent = `2 người · ${moves.length} nước · ${turnVi}`;
+      }
+      return;
+    }
 
     // Show latest bot move telemetry
     for (let i = moves.length - 1; i >= 0; i--) {
@@ -577,17 +686,21 @@
       return;
     }
     banner.classList.remove("hidden");
+    const pvp = isPvPMode();
     const winnerText =
       state.game_result === "red"
-        ? "Phe Đỏ chiến thắng!"
+        ? (pvp ? "Người chơi 1 (Đỏ) chiến thắng!" : "Phe Đỏ chiến thắng!")
         : state.game_result === "black"
-        ? "Phe Đen chiến thắng!"
+        ? (pvp ? "Người chơi 2 (Đen) chiến thắng!" : "Phe Đen chiến thắng!")
         : "Ván cờ Hòa!";
-    const lr = state.last_learning_report;
+    const resignHtml = pvp && state.resigned
+      ? `<br><small>Đối phương đã xin thua.</small>`
+      : "";
+    const lr = !pvp ? state.last_learning_report : null;
     const learnHtml = lr
       ? `<br><small>🧠 Bot đã rút kinh nghiệm từ ván này (TD-err: ${lr.td_error}, Elo mới: ${lr.elo}, XP: ${lr.xp})</small>`
       : "";
-    banner.innerHTML = `<strong>${winnerText}</strong>${learnHtml}`;
+    banner.innerHTML = `<strong>${winnerText}</strong>${resignHtml}${learnHtml}`;
   }
 
   function renderBotStats(bot) {
@@ -799,13 +912,96 @@
     }
   }
 
+  function renderModeUI() {
+    if (!state) return;
+    const pvp = isPvPMode();
+
+    const btnBot = $("btn-mode-bot");
+    const btnPvp = $("btn-mode-pvp");
+    if (btnBot && btnPvp) {
+      btnBot.classList.toggle("active", !pvp);
+      btnPvp.classList.toggle("active", pvp);
+      btnBot.setAttribute("aria-selected", String(!pvp));
+      btnPvp.setAttribute("aria-selected", String(pvp));
+      btnBot.disabled = botBusy;
+      btnPvp.disabled = botBusy;
+    }
+
+    $("bot-stats-card").classList.toggle("hidden", pvp);
+    $("pvp-match-card").classList.toggle("hidden", !pvp);
+    $("bot-level-selector").classList.toggle("hidden", pvp);
+    $("bot-controls-row").classList.toggle("hidden", pvp);
+    $("learn-human-row").classList.toggle("hidden", pvp);
+    $("pvp-auto-flip-row").classList.toggle("hidden", !pvp);
+    $("chk-auto-flip").checked = Boolean(autoFlipPvP);
+
+    if (pvp) {
+      $("btn-resign").textContent = state.turn === "red" ? "🏳 Đỏ thua" : "🏳 Đen thua";
+      $("pvp-score-red").textContent = String(pvpScore.red);
+      $("pvp-score-draw").textContent = String(pvpScore.draw);
+      $("pvp-score-black").textContent = String(pvpScore.black);
+      const summary = $("pvp-turn-summary");
+      if (state.game_result === "red") {
+        summary.innerHTML = `Kết quả: <strong>Người chơi 1 (Đỏ) thắng</strong>`;
+      } else if (state.game_result === "black") {
+        summary.innerHTML = `Kết quả: <strong>Người chơi 2 (Đen) thắng</strong>`;
+      } else if (state.game_result === "draw") {
+        summary.innerHTML = `Kết quả: <strong>Ván cờ Hòa</strong>`;
+      } else {
+        summary.innerHTML = `Lượt hiện tại: <strong>${state.turn === "red" ? "Người chơi 1 (Đỏ)" : "Người chơi 2 (Đen)"}</strong>`;
+      }
+    } else {
+      $("btn-resign").textContent = "🏳 Xin thua";
+    }
+
+    renderFinisherToggle();
+  }
+
+  async function switchGameMode(targetMode) {
+    if (botBusy || !state || state.game_mode === targetMode) return;
+    gameGeneration++;
+    scoredGameGen = -1;
+    dismissFinisher();
+    selectedSq = null;
+    hintMove = null;
+
+    const movesCount = (state.move_history || []).length;
+    try {
+      if (movesCount === 0 || state.game_result !== null) {
+        const humanColor = $("select-side").value;
+        const depth = Number($("select-depth").value);
+        const learn = $("chk-learn-human").checked;
+        const botLevel = state.bot_level || "advanced";
+        flipped = targetMode === "bot" && humanColor === "black";
+        state = await api("/api/new-game", "POST", {
+          game_mode: targetMode,
+          human_color: humanColor,
+          bot_level: botLevel,
+          depth,
+          learn_from_human: learn,
+        });
+      } else {
+        state = await api("/api/settings", "POST", { game_mode: targetMode });
+        if (targetMode === "pvp" && autoFlipPvP) {
+          flipped = state.turn === "black";
+        }
+      }
+      renderAll();
+      if (targetMode === "bot" && state.game_result === null && state.turn !== state.human_color) {
+        await triggerBotMove();
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   function renderAll() {
     if (!state) return;
     $("select-side").value = state.human_color;
     $("select-depth").value = String(state.search_depth);
     $("chk-learn-human").checked = Boolean(state.learn_from_human);
-    $("chk-finisher-fx").checked = Boolean(finisherFxOn);
 
+    renderModeUI();
     renderBotLevelSelector();
     renderBoard();
     renderEvalBar();
@@ -827,24 +1023,49 @@
       });
     });
 
+    // Game mode switcher
+    $("btn-mode-bot").addEventListener("click", () => switchGameMode("bot"));
+    $("btn-mode-pvp").addEventListener("click", () => switchGameMode("pvp"));
+
+    $("btn-pvp-reset-score").addEventListener("click", () => {
+      pvpScore = { red: 0, draw: 0, black: 0 };
+      savePvPScore();
+      renderModeUI();
+    });
+
+    $("chk-auto-flip").addEventListener("change", () => {
+      autoFlipPvP = $("chk-auto-flip").checked;
+      try {
+        window.localStorage.setItem(PVP_AUTO_FLIP_KEY, autoFlipPvP ? "1" : "0");
+      } catch (_) {}
+      if (isPvPMode() && autoFlipPvP && state && state.game_result === null) {
+        flipped = state.turn === "black";
+        renderBoard();
+        renderPlayerBanners();
+      }
+    });
+
     $("btn-new-game").addEventListener("click", async () => {
       gameGeneration++;
+      scoredGameGen = -1;
       dismissFinisher();
+      const mode = state ? state.game_mode : "bot";
       const humanColor = $("select-side").value;
       const depth = Number($("select-depth").value);
       const learn = $("chk-learn-human").checked;
       const botLevel = state ? state.bot_level : "advanced";
       selectedSq = null;
       hintMove = null;
-      flipped = humanColor === "black";
+      flipped = mode === "bot" && humanColor === "black";
       state = await api("/api/new-game", "POST", {
+        game_mode: mode,
         human_color: humanColor,
         bot_level: botLevel,
         depth,
         learn_from_human: learn,
       });
       renderAll();
-      if (state.turn !== state.human_color) {
+      if (mode === "bot" && state.turn !== state.human_color) {
         await triggerBotMove();
       }
     });
@@ -852,11 +1073,15 @@
     $("btn-undo").addEventListener("click", async () => {
       if (botBusy) return;
       gameGeneration++;
+      scoredGameGen = -1;
       dismissFinisher();
       try {
         selectedSq = null;
         hintMove = null;
         state = await api("/api/undo", "POST", {});
+        if (isPvPMode() && autoFlipPvP) {
+          flipped = state.turn === "black";
+        }
         renderAll();
       } catch (err) {
         alert(err.message);
@@ -872,7 +1097,8 @@
         return;
       }
       hintMove = hint;
-      $("engine-telemetry").textContent = `Gợi ý: ${hint.vi} (điểm ${hint.score_red_cp > 0 ? "+" : ""}${hint.score_red_cp})`;
+      const sidePrefix = isPvPMode() ? ` (${state.turn === "red" ? "Đỏ" : "Đen"})` : "";
+      $("engine-telemetry").textContent = `Gợi ý${sidePrefix}: ${hint.vi} (điểm ${hint.score_red_cp > 0 ? "+" : ""}${hint.score_red_cp})`;
       renderBoard();
     });
 
@@ -885,6 +1111,9 @@
     $("btn-resign").addEventListener("click", async () => {
       if (botBusy || !state || state.game_result !== null) return;
       state = await api("/api/resign", "POST", {});
+      if (isPvPMode() && state.game_result !== null) {
+        recordPvPResult(state.game_result, gameGeneration);
+      }
       renderAll();
     });
 
@@ -895,18 +1124,18 @@
       if (vid) vid.muted = !soundOn;
     });
 
-    $("chk-finisher-fx").addEventListener("change", () => {
-      finisherFxOn = $("chk-finisher-fx").checked;
-      try {
-        window.localStorage.setItem(FINISHER_FX_KEY, finisherFxOn ? "1" : "0");
-      } catch (_) {}
-      if (!finisherFxOn) dismissFinisher();
+    $("btn-skip-finisher-toggle").addEventListener("click", () => {
+      setFinisherFxEnabled(!finisherFxOn);
     });
 
     $("finisher-overlay").addEventListener("click", () => dismissFinisher());
     $("btn-finisher-skip").addEventListener("click", (e) => {
       e.stopPropagation();
       dismissFinisher();
+    });
+    $("btn-finisher-disable").addEventListener("click", (e) => {
+      e.stopPropagation();
+      setFinisherFxEnabled(false);
     });
     document.addEventListener("keydown", (e) => {
       if (finisherActive && (e.key === "Escape" || e.key === " " || e.key === "Enter")) {
@@ -955,9 +1184,14 @@
   async function init() {
     drawBoardSvg();
     bindEvents();
+    renderFinisherToggle();
     await detectBackend();
     state = await api("/api/state");
-    flipped = state.human_color === "black";
+    if (isPvPMode()) {
+      flipped = autoFlipPvP && state.turn === "black";
+    } else {
+      flipped = state.human_color === "black";
+    }
     renderAll();
   }
 

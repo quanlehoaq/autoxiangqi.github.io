@@ -225,6 +225,29 @@ class TestServerEndpoints(unittest.TestCase):
 
             st = post_json("/api/undo", {})
             self.assertEqual(len(st["move_history"]), 0)
+
+            # 2-player (PvP) mode flow
+            st = post_json("/api/new-game", {"game_mode": "pvp"})
+            self.assertEqual(st["game_mode"], "pvp")
+            self.assertEqual(st["turn"], "red")
+
+            # Red moves, then Black moves directly without bot
+            st = post_json("/api/move", {"uci": "b2e2"})
+            self.assertEqual(st["turn"], "black")
+            st = post_json("/api/move", {"uci": "h9g7"})
+            self.assertEqual(st["turn"], "red")
+            self.assertEqual(len(st["move_history"]), 2)
+
+            # Undo in PvP mode reverts only 1 ply
+            st = post_json("/api/undo", {})
+            self.assertEqual(len(st["move_history"]), 1)
+            self.assertEqual(st["turn"], "black")
+
+            # Resign in PvP mode resigns the current turn side (Black -> Red wins) without learning
+            st = post_json("/api/resign", {})
+            self.assertEqual(st["game_result"], "red")
+            self.assertTrue(st["resigned"])
+            self.assertIsNone(st["last_learning_report"])
         finally:
             srv.shutdown()
             srv.server_close()

@@ -536,6 +536,114 @@ body {
   margin-top: 5px;
 }
 
+/* Game Mode Switcher & 2-Player Card */
+.mode-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #16110e;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 12px;
+}
+
+.mode-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mode-btn:hover:not(.active):not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, rgba(212, 166, 86, 0.24), rgba(212, 166, 86, 0.1));
+  color: #f6cf7f;
+  border-color: rgba(212, 166, 86, 0.55);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.mode-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pvp-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.pvp-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.pvp-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.pvp-meta strong {
+  color: var(--text);
+}
+
+.pvp-score-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pvp-score-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.pvp-score-box.red {
+  border-top: 2px solid #ef5350;
+}
+
+.pvp-score-box.draw {
+  border-top: 2px solid var(--gold);
+}
+
+.pvp-score-box.black {
+  border-top: 2px solid #a8a29e;
+}
+
+.pvp-score-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.pvp-score-box strong {
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+.pvp-score-box.red strong { color: #ff8a80; }
+.pvp-score-box.draw strong { color: #f6cf7f; }
+.pvp-score-box.black strong { color: #e7e5e4; }
+
 /* Bot Difficulty Level Selector */
 .level-selector {
   margin-bottom: 12px;
@@ -760,6 +868,26 @@ select, .inline-select {
 .btn-xs {
   padding: 4px 9px;
   font-size: 0.75rem;
+}
+
+.fx-control-bar {
+  margin-top: 8px;
+}
+
+.btn-fx-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 0.83rem;
+}
+
+.btn-fx-toggle.skip-active {
+  background: rgba(212, 166, 86, 0.16);
+  border-color: rgba(212, 166, 86, 0.65);
+  color: #f6cf7f;
 }
 
 .toggle-row {
@@ -1092,12 +1220,19 @@ select, .inline-select {
   margin-top: 1px;
 }
 
-.finisher-skip-btn {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
-  border: 1px solid rgba(212, 166, 86, 0.4);
+.finisher-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.finisher-disable-btn {
+  background: rgba(239, 83, 80, 0.14);
+  color: #ffb4ab;
+  border: 1px solid rgba(239, 83, 80, 0.48);
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 6px 12px;
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
@@ -1105,9 +1240,39 @@ select, .inline-select {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
+.finisher-disable-btn:hover {
+  background: rgba(239, 83, 80, 0.28);
+  border-color: #ef5350;
+  color: #fff;
+}
+
+.finisher-skip-btn {
+  background: linear-gradient(135deg, rgba(212, 166, 86, 0.28), rgba(212, 166, 86, 0.14));
+  color: #fff6e0;
+  border: 1px solid rgba(212, 166, 86, 0.75);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
 .finisher-skip-btn:hover {
-  background: rgba(212, 166, 86, 0.22);
+  background: linear-gradient(135deg, rgba(212, 166, 86, 0.45), rgba(212, 166, 86, 0.25));
   border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 560px) {
+  .finisher-topbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .finisher-actions {
+    justify-content: flex-end;
+  }
 }
 
 .finisher-video-wrap {

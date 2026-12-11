@@ -82,7 +82,7 @@
         <!-- TAB 1: PLAY -->
         <div class="tab-panel active" id="tab-play">
           <!-- Bot Level Card -->
-          <div class="card bot-card">
+          <div class="card bot-card" id="bot-stats-card">
             <div class="bot-card-head">
               <div>
                 <div class="bot-title" id="card-level-title">Cấp 1 · Tập sự</div>
@@ -107,8 +107,43 @@
             </div>
           </div>
 
+          <!-- 2-Player Match Card (visible in PvP mode) -->
+          <div class="card pvp-card hidden" id="pvp-match-card">
+            <div class="pvp-card-head">
+              <div>
+                <div class="pvp-title">👥 Đấu 2 người tại chỗ</div>
+                <div class="pvp-meta" id="pvp-turn-summary">Lượt hiện tại: <strong>Người chơi 1 (Đỏ)</strong></div>
+              </div>
+              <button type="button" class="btn btn-xs" id="btn-pvp-reset-score" title="Đặt lại tỷ số 2 người">Đặt lại tỷ số</button>
+            </div>
+            <div class="pvp-score-grid">
+              <div class="pvp-score-box red">
+                <span class="pvp-score-label">Đỏ thắng</span>
+                <strong id="pvp-score-red">0</strong>
+              </div>
+              <div class="pvp-score-box draw">
+                <span class="pvp-score-label">Hòa</span>
+                <strong id="pvp-score-draw">0</strong>
+              </div>
+              <div class="pvp-score-box black">
+                <span class="pvp-score-label">Đen thắng</span>
+                <strong id="pvp-score-black">0</strong>
+              </div>
+            </div>
+          </div>
+
           <!-- Game Controls Card -->
           <div class="card controls-card">
+            <!-- Game Mode Switcher -->
+            <div class="mode-switcher" id="mode-switcher" role="tablist" aria-label="Chế độ chơi">
+              <button type="button" class="mode-btn active" id="btn-mode-bot" data-mode="bot" role="tab" aria-selected="true">
+                🤖 Đấu với Bot
+              </button>
+              <button type="button" class="mode-btn" id="btn-mode-pvp" data-mode="pvp" role="tab" aria-selected="false">
+                👥 Đấu 2 người
+              </button>
+            </div>
+
             <!-- Bot Difficulty Level Selector -->
             <div class="level-selector" id="bot-level-selector">
               <div class="level-selector-head">
@@ -122,7 +157,7 @@
               </div>
             </div>
 
-            <div class="controls-row">
+            <div class="controls-row" id="bot-controls-row">
               <div class="field">
                 <label for="select-side">Phe của bạn</label>
                 <select id="select-side">
@@ -151,13 +186,19 @@
               <button class="btn" id="btn-sound">🔊 Âm: Bật</button>
             </div>
 
-            <label class="toggle-row">
+            <div class="fx-control-bar">
+              <button type="button" class="btn btn-fx-toggle" id="btn-skip-finisher-toggle" aria-pressed="false" title="Nhấn để bỏ qua hoặc bật lại các hiệu ứng video khi kết liễu quân cờ">
+                🎬 Hiệu ứng kết liễu: Bật
+              </button>
+            </div>
+
+            <label class="toggle-row" id="learn-human-row">
               <input type="checkbox" id="chk-learn-human" checked />
               <span>Cho phép Bot tự rút kinh nghiệm sau khi đấu với bạn</span>
             </label>
-            <label class="toggle-row">
-              <input type="checkbox" id="chk-finisher-fx" checked />
-              <span>Hiệu ứng video khi kết liễu quân cờ</span>
+            <label class="toggle-row hidden" id="pvp-auto-flip-row">
+              <input type="checkbox" id="chk-auto-flip" />
+              <span>Tự xoay bàn cờ sau mỗi lượt đi</span>
             </label>
           </div>
 
@@ -286,7 +327,10 @@
             <div class="finisher-subtitle" id="finisher-subtitle"></div>
           </div>
         </div>
-        <button type="button" class="finisher-skip-btn" id="btn-finisher-skip">Bỏ qua · Esc</button>
+        <div class="finisher-actions">
+          <button type="button" class="finisher-disable-btn" id="btn-finisher-disable" title="Bỏ qua và tắt tất cả hiệu ứng kết liễu">🚫 Tắt hiệu ứng</button>
+          <button type="button" class="finisher-skip-btn" id="btn-finisher-skip">⏭ Bỏ qua · Esc</button>
+        </div>
       </div>
       <div class="finisher-video-wrap">
         <video id="finisher-video" class="finisher-video" playsinline preload="auto"></video>

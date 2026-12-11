@@ -39,6 +39,7 @@ class GameSession:
         self.trainer = trainer
         self.ai = XiangqiAI(brain)
         self.board = XiangqiBoard()
+        self.game_mode: str = "bot"  # "bot" or "pvp"
         self.human_color: int = RED
         self.bot_level: str = DEFAULT_BOT_LEVEL
         self.search_depth: int = get_bot_level(self.bot_level)["depth"]
@@ -53,6 +54,16 @@ class GameSession:
         self.trace_features: List[np.ndarray] = []
         self.trace_scores_red: List[float] = []
         self.opening_moves: List[Tuple[int, str]] = []
+
+    @staticmethod
+    def normalize_game_mode(mode: Any) -> str:
+        if str(mode or "").strip().lower() in ("pvp", "2p", "two_player", "human"):
+            return "pvp"
+        return "bot"
+
+    def set_game_mode(self, mode: Any) -> None:
+        with self.lock:
+            self.game_mode = self.normalize_game_mode(mode)
 
     def set_bot_level(self, level_key: Any, depth_override: Optional[int] = None) -> None:
         with self.lock:
@@ -69,9 +80,12 @@ class GameSession:
         depth: Optional[int] = None,
         learn: Optional[bool] = None,
         bot_level: Optional[Any] = None,
+        game_mode: Optional[Any] = None,
     ) -> None:
         with self.lock:
             self.board = XiangqiBoard()
+            if game_mode is not None:
+                self.game_mode = self.normalize_game_mode(game_mode)
             self.human_color = human_color
             if bot_level is not None:
                 self.set_bot_level(bot_level, depth_override=depth)
@@ -94,6 +108,8 @@ class GameSession:
         return self.board.game_result()
 
     def _maybe_finish_and_learn(self, result: Optional[int]) -> None:
+        if self.game_mode == "pvp":
+            return
         if result is None or self.learned_this_game or not self.learn_from_human:
             return
         self.learned_this_game = True
@@ -114,7 +130,7 @@ class GameSession:
         with self.lock:
             if self._current_result() is not None:
                 return False, "Ván cờ đã kết thúc."
-            if self.board.turn != self.human_color:
+            if self.game_mode != "pvp" and self.board.turn != self.human_color:
                 return False, "Chưa tới lượt của bạn."
             legal = self.board.generate_legal_moves()
             if move not in legal:
@@ -158,6 +174,8 @@ class GameSession:
         with self.lock:
             if self._current_result() is not None:
                 return False, "Ván cờ đã kết thúc."
+            if self.game_mode == "pvp":
+                return False, "Đang ở chế độ đấu 2 người."
             if self.board.turn == self.human_color:
                 return False, "Đang là lượt của người chơi."
 
@@ -252,8 +270,11 @@ class GameSession:
         with self.lock:
             if not self.move_history:
                 return False, "Chưa có nước đi để hoàn tác."
-            # Undo until it's human's turn (at most 2 plies if bot responded, or 1 if human just moved)
-            steps = 2 if (self.board.turn == self.human_color and len(self.move_history) >= 2) else 1
+            # In PvP undo 1 ply; in Bot mode undo until human's turn (up to 2 plies)
+            if self.game_mode == "pvp":
+                steps = 1
+            else:
+                steps = 2 if (self.board.turn == self.human_color and len(self.move_history) >= 2) else 1
             for _ in range(steps):
                 if self.move_history:
                     self.board.undo_move()
@@ -273,8 +294,11 @@ class GameSession:
         with self.lock:
             if self._current_result() is not None:
                 return
-            self.resigned_winner = -self.human_color
-            self._maybe_finish_and_learn(self.resigned_winner)
+            if self.game_mode == "pvp":
+                self.resigned_winner = -self.board.turn
+            else:
+                self.resigned_winner = -self.human_color
+                self._maybe_finish_and_learn(self.resigned_winner)
 
     def to_dict(self) -> Dict[str, Any]:
         with self.lock:
@@ -289,6 +313,7 @@ class GameSession:
                 "board": list(self.board.board),
                 "fen": self.board.to_fen(),
                 "turn": "red" if self.board.turn == RED else "black",
+                "game_mode": self.game_mode,
                 "human_color": "red" if self.human_color == RED else "black",
                 "bot_level": self.bot_level,
                 "bot_level_info": get_bot_level(self.bot_level),
@@ -447,7 +472,14 @@ class XiangqiHandler(BaseHTTPRequestHandler):
             depth = body.get("depth")
             learn = body.get("learn_from_human")
             bot_level = body.get("bot_level")
-            SESSION.new_game(human_color=human_color, depth=depth, learn=learn, bot_level=bot_level)
+            game_mode = body.get("game_mode")
+            SESSION.new_game(
+                human_color=human_color,
+                depth=depth,
+                learn=learn,
+                bot_level=bot_level,
+                game_mode=game_mode,
+            )
             self._send_json(SESSION.to_dict())
             return
 
@@ -494,6 +526,8 @@ class XiangqiHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             with SESSION.lock:
+                if "game_mode" in body:
+                    SESSION.set_game_mode(body["game_mode"])
                 if "bot_level" in body:
                     SESSION.set_bot_level(body["bot_level"], depth_override=body.get("depth"))
                 elif "depth" in body:

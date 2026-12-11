@@ -1253,6 +1253,7 @@
       this.brain = new BotBrain();
       this.ai = new XiangqiAI(this.brain);
       this.board = new XiangqiBoard();
+      this.gameMode = "bot"; // "bot" or "pvp"
       this.humanColor = RED;
       this.botLevel = DEFAULT_BOT_LEVEL;
       this.searchDepth = getBotLevel(this.botLevel).depth;
@@ -1283,11 +1284,19 @@
       this.checkpointWeights = defaultWeights();
     }
 
+    _normalizeGameMode(mode) {
+      const s = String(mode || "").trim().toLowerCase();
+      return s === "pvp" || s === "2p" || s === "two_player" || s === "human" ? "pvp" : "bot";
+    }
+
     _loadSettings() {
       try {
         const raw = global.localStorage.getItem(SETTINGS_STORAGE_KEY);
         if (!raw) return;
         const s = JSON.parse(raw);
+        if (s.gameMode !== undefined) {
+          this.gameMode = this._normalizeGameMode(s.gameMode);
+        }
         if (s.botLevel !== undefined) {
           const cfg = getBotLevel(s.botLevel);
           this.botLevel = cfg.id;
@@ -1305,6 +1314,7 @@
     _saveSettings() {
       try {
         global.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+          gameMode: this.gameMode,
           botLevel: this.botLevel,
           searchDepth: this.searchDepth,
           learnFromHuman: this.learnFromHuman,
@@ -1333,6 +1343,7 @@
     }
 
     _maybeLearnHumanGame(res) {
+      if (this.gameMode === "pvp") return;
       if (res === null || this.learnedThisGame || !this.learnFromHuman) return;
       this.learnedThisGame = true;
       const botColor = -this.humanColor;
@@ -1371,6 +1382,7 @@
         board: this.board.board.slice(),
         fen: this.board.toFen(),
         turn: this.board.turn === RED ? "red" : "black",
+        game_mode: this.gameMode,
         human_color: this.humanColor === RED ? "red" : "black",
         bot_level: this.botLevel,
         bot_level_info: getBotLevel(this.botLevel),
@@ -1397,6 +1409,9 @@
       }
       if (url.endsWith("/api/new-game")) {
         this.board = new XiangqiBoard();
+        if (body?.game_mode !== undefined && body?.game_mode !== null) {
+          this.gameMode = this._normalizeGameMode(body.game_mode);
+        }
         this.humanColor = String(body?.human_color || "red").toLowerCase() === "black" ? BLACK : RED;
         if (body?.bot_level !== undefined && body?.bot_level !== null) {
           this.setBotLevel(body.bot_level, body.depth);
@@ -1417,7 +1432,7 @@
       }
       if (url.endsWith("/api/move")) {
         if (this._currentResult() !== null) throw new Error("Ván cờ đã kết thúc.");
-        if (this.board.turn !== this.humanColor) throw new Error("Chưa tới lượt của bạn.");
+        if (this.gameMode !== "pvp" && this.board.turn !== this.humanColor) throw new Error("Chưa tới lượt của bạn.");
         const move = body.uci ? uciToMove(body.uci) : [Number(body.from_sq), Number(body.to_sq)];
         const legal = this.board.generateLegalMoves();
         if (!legal.some((m) => m[0] === move[0] && m[1] === move[1])) throw new Error("Nước đi không hợp lệ.");
@@ -1445,6 +1460,7 @@
       }
       if (url.endsWith("/api/bot-move")) {
         if (this._currentResult() !== null) throw new Error("Ván cờ đã kết thúc.");
+        if (this.gameMode === "pvp") throw new Error("Đang ở chế độ đấu 2 người.");
         // Yield briefly so UI renders thinking indicator
         await new Promise((r) => setTimeout(r, 20));
         const cfg = getBotLevel(this.botLevel);
@@ -1498,7 +1514,9 @@
       }
       if (url.endsWith("/api/undo")) {
         if (!this.moveHistory.length) throw new Error("Chưa có nước đi để hoàn tác.");
-        const steps = this.board.turn === this.humanColor && this.moveHistory.length >= 2 ? 2 : 1;
+        const steps = this.gameMode === "pvp"
+          ? 1
+          : (this.board.turn === this.humanColor && this.moveHistory.length >= 2 ? 2 : 1);
         for (let i = 0; i < steps; i++) {
           if (this.moveHistory.length) {
             this.board.undoMove();
@@ -1515,12 +1533,19 @@
       }
       if (url.endsWith("/api/resign")) {
         if (this._currentResult() === null) {
-          this.resignedWinner = -this.humanColor;
-          this._maybeLearnHumanGame(this.resignedWinner);
+          if (this.gameMode === "pvp") {
+            this.resignedWinner = -this.board.turn;
+          } else {
+            this.resignedWinner = -this.humanColor;
+            this._maybeLearnHumanGame(this.resignedWinner);
+          }
         }
         return this.getState();
       }
       if (url.endsWith("/api/settings")) {
+        if (body?.game_mode !== undefined && body?.game_mode !== null) {
+          this.gameMode = this._normalizeGameMode(body.game_mode);
+        }
         if (body?.bot_level !== undefined && body?.bot_level !== null) {
           this.setBotLevel(body.bot_level, body.depth);
         } else if (body?.depth !== undefined) {
